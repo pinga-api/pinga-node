@@ -219,10 +219,26 @@ fechado: campo desconhecido é ignorado, nunca erro.
 bun install
 bun run test          # testes unitários
 bun run smoke         # smoke de integração (ver test/smoke/smoke.test.ts)
+bun run check:coverage # gate de cobertura SDK × contrato
 bun run typecheck
 bun run build
 bun run sync:contract # atualiza openapi/openapi-public.json e regenera os tipos
 ```
+
+### Gate de cobertura SDK × contrato
+
+`bun run check:coverage` compara o registro de operações do SDK (`src/operations.ts`) com o
+`openapi-public.json`. Falha quando:
+
+- uma operação das tags em `sdk-coverage.json` não tem método no SDK;
+- um método aponta para uma operação que não existe mais, ou que mudou de método, path ou
+  exigência de `Idempotency-Key`;
+- uma entrada do registro não é chamada por nenhum método;
+- uma exclusão está vencida ou sem motivo.
+
+Para deixar uma operação do escopo de fora, acrescente `{ "operationId": "...", "reason": "..." }`
+em `exclusions`. O workflow `contract-drift` roda o mesmo gate, todo dia útil, contra o contrato
+publicado em `https://docs.pinga.api.br/openapi-public.json`.
 
 Os tipos em `src/generated/openapi.ts` saem do contrato vendorizado em `openapi/openapi-public.json`
 por `bun run generate:types` e são commitados. O cliente é escrito à mão.

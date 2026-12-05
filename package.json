@@ -34,6 +34,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "smoke": "vitest run --config vitest.smoke.config.ts",
+    "check:coverage": "bun scripts/check-coverage.ts",
     "generate:types": "bun scripts/generate-types.ts",
     "sync:contract": "bun scripts/sync-contract.ts && bun run generate:types",
     "prepublishOnly": "bun run build"
