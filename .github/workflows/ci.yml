@@ -23,6 +23,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run test
+      - run: bun run check:coverage
+      - name: Tipos gerados em dia com o contrato vendorizado
+        run: bun run generate:types && git diff --exit-code src/generated
       - run: bun run build
       # O pacote construído carrega e responde sem nenhuma dependência de runtime.
       - run: node --input-type=module -e "import('./dist/index.js').then(m => { if (typeof m.Pinga !== 'function') process.exit(1) })"
