@@ -1,5 +1,6 @@
 import { PingaError, SdkErrorType, tryParseJson } from "./errors.js";
 import { OPERATIONS, type OperationId, type OperationSpec } from "./operations.js";
+import { PagePromise, type CursorPageResponse } from "./pagination.js";
 import { VERSION } from "./version.js";
 
 export const DEFAULT_BASE_URL = "https://api.pinga.api.br";
@@ -133,6 +134,16 @@ export class HttpClient {
       }
       throw error;
     }
+  }
+
+  /** Listagem paginada: cada página é uma chamada `request` com o cursor da anterior. */
+  paginate<T>(operationId: OperationId, args: CallArgs = {}): PagePromise<T> {
+    const query = (args.query ?? {}) as { cursor?: string };
+    const { cursor, ...rest } = query;
+    return new PagePromise<T>(
+      (next) => this.request<CursorPageResponse<T>>(operationId, { ...args, query: { ...rest, cursor: next } }),
+      cursor,
+    );
   }
 
   private buildUrl(template: string, pathParams: Record<string, string | number> = {}, query?: object): string {

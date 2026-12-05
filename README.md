@@ -4,7 +4,7 @@ SDK oficial em TypeScript da [Pinga](https://pinga.api.br), API de email transac
 
 - Roda em **Node 20+**, **Bun** e **Cloudflare Workers**: usa o `fetch` nativo e não tem dependência de runtime.
 - ESM, com tipos gerados do [contrato público](https://docs.pinga.api.br/openapi-public.json).
-- Idempotência, retentativa e erros tipados já resolvidos.
+- Idempotência, retentativa, paginação, erros tipados e verificação de webhook já resolvidos.
 
 > Versão `0.x`: a superfície pode mudar entre versões menores até o contrato da API estabilizar.
 
@@ -55,6 +55,92 @@ await pinga.emails.send({
   category: "transactional",
 });
 ```
+
+## Recursos
+
+| Recurso | Métodos |
+|---|---|
+| `pinga.emails` | `send` |
+| `pinga.notifications` | `create`, `list`, `get`, `update`, `delete`, `trigger` |
+| `pinga.templates` | `create`, `list`, `get`, `getBySlug`, `update`, `delete`, `deletionPreflight`, `listVersions`, `publish`, `discardDraft`, `archive`, `unarchive`, `preview`, `diffVersion`, `restoreVersion`, `export`, `exportVersion`, `import` |
+| `pinga.deliveries` | `list`, `get`, `resend`, `listWebhookAttempts` |
+| `pinga.webhooks` | `create`, `list`, `get`, `update`, `delete`, `rotateSecret`, `test`, `listAttempts`, `reactivate`, `replayFailed`, `verifySignature`, `constructEvent` |
+| `pinga.suppressions` | `create`, `list`, `delete` |
+
+Os nomes dos campos são os do wire, em `snake_case`, iguais aos da
+[referência da API](https://docs.pinga.api.br/referencia/envio/emails/post). Campanhas, listas de
+contatos, segmentos e domínios remetentes entram numa versão seguinte.
+
+```ts
+// Dispara um tipo de notificação
+await pinga.notifications.trigger("resgate_de_brinde", {
+  recipient: { email: "ana@exemplo.com.br", name: "Ana" },
+  variables: { nome: "Ana", brinde: "camiseta tamanho M" },
+});
+
+// Template: update grava rascunho, publish promove à próxima versão
+await pinga.templates.update(templateId, { subject: "Seu brinde chegou, {{ nome }}" });
+await pinga.templates.publish(templateId, { change_summary: "novo assunto" });
+
+// Status de uma entrega
+const delivery = await pinga.deliveries.get(delivery_id);
+```
+
+## Paginação
+
+Toda listagem devolve um `PagePromise`. Com `await`, você recebe a primeira página; com
+`for await`, percorre todos os itens e o SDK busca as páginas seguintes por `next_cursor`.
+
+```ts
+// Todos os bounces, página a página, sob demanda
+for await (const delivery of pinga.deliveries.list({ status: "bounced", limit: 100 })) {
+  console.log(delivery.id);
+}
+
+// Controle manual
+let page = await pinga.templates.list({ limit: 20 });
+while (page.hasNextPage()) {
+  page = await page.nextPage();
+}
+```
+
+O cursor é opaco: guarde e reenvie `next_cursor` como está (`list({ cursor })`).
+
+## Webhooks
+
+Verifique a assinatura com o **corpo bruto** da requisição, antes de interpretar o JSON:
+
+```ts
+import { constructWebhookEvent, PingaWebhookVerificationError } from "@pinga/sdk";
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    try {
+      const event = await constructWebhookEvent({
+        payload: await request.text(),
+        signature: request.headers.get("X-Webhook-Signature"),
+        secret: env.PINGA_WEBHOOK_SECRET,
+      });
+      if (event.type === "email.bounced") {
+        // ...
+      }
+      return new Response(null, { status: 204 });
+    } catch (error) {
+      if (error instanceof PingaWebhookVerificationError) return new Response(null, { status: 400 });
+      throw error;
+    }
+  },
+};
+```
+
+- a comparação é em tempo constante (`crypto.subtle.verify`);
+- assinatura com mais de 5 minutos de diferença do relógio local é recusada (`toleranceSeconds` muda);
+- durante a rotação do segredo, passe os dois: `secret: [novo, antigo]`. A rotação vale na entrega
+  seguinte, sem janela de graça no servidor;
+- `verifyWebhookSignature(...)` devolve `true`/`false` em vez de lançar.
+
+No Express, use `express.raw({ type: "application/json" })` na rota do webhook e passe `req.body`
+(um `Buffer`) como `payload`.
 
 ## Configuração
 
@@ -132,6 +218,7 @@ fechado: campo desconhecido é ignorado, nunca erro.
 ```bash
 bun install
 bun run test          # testes unitários
+bun run smoke         # smoke de integração (ver test/smoke/smoke.test.ts)
 bun run typecheck
 bun run build
 bun run sync:contract # atualiza openapi/openapi-public.json e regenera os tipos
