@@ -1,0 +1,47 @@
+{
+  "name": "@pinga/sdk",
+  "version": "0.1.0",
+  "description": "SDK oficial do Pinga — API de email transacional (pinga.api.br)",
+  "license": "MIT",
+  "author": "Pinga <dev@pinga.api.br>",
+  "homepage": "https://docs.pinga.api.br/sdk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pinga-api/pinga-node.git"
+  },
+  "bugs": {
+    "url": "https://github.com/pinga-api/pinga-node/issues"
+  },
+  "keywords": ["pinga", "email", "transactional-email", "api", "sdk"],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "smoke": "vitest run --config vitest.smoke.config.ts",
+    "generate:types": "bun scripts/generate-types.ts",
+    "sync:contract": "bun scripts/sync-contract.ts && bun run generate:types",
+    "prepublishOnly": "bun run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "openapi-typescript": "^7.4.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
