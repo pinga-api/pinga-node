@@ -11,6 +11,19 @@ export type ProblemDetails = Schemas["ProblemDetails"];
 export type SendEmailParams = Schemas["SendEmailRequest"];
 export type SendEmailResponse = Schemas["SendEmailResponse"];
 
+/**
+ * Veredito da validação de endereço. União aberta: um valor novo da API chega como `string`, sem
+ * quebrar o cliente.
+ */
+export type EmailValidationResult = "deliverable" | "undeliverable" | "unknown" | (string & {});
+/** Motivo de um endereço recusável. União aberta, como `EmailValidationResult`. */
+export type EmailValidationReason = "invalid_syntax" | "likely_typo" | "undeliverable_domain" | (string & {});
+/** Resposta de `emails.validate`. */
+export type EmailValidation = Omit<Schemas["ValidateEmailResponse"], "result" | "reason"> & {
+  result: EmailValidationResult;
+  reason?: EmailValidationReason | null;
+};
+
 // Tipos de notificação
 export type CreateNotificationTypeParams = Schemas["CreateNotificationTypeRequest"];
 export type CreateNotificationTypeResponse = Schemas["CreateNotificationTypeResponse"];

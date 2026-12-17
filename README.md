@@ -56,11 +56,38 @@ await pinga.emails.send({
 });
 ```
 
+## Validar um endereço no cadastro
+
+`emails.validate` diz se um endereço pode receber email, com as mesmas regras que o envio aplica.
+Não grava nada e não envia nada, então serve para validar o campo de email de um formulário antes
+de salvar. Endereço recusável é resposta normal, não erro:
+
+```ts
+const { result, reason, suggestion } = await pinga.emails.validate(form.email);
+
+if (result === "undeliverable") {
+  if (suggestion) {
+    // reason === "likely_typo": "ana@gmial.com" → "ana@gmail.com"
+    return showHint(`Você quis dizer ${suggestion}?`);
+  }
+  return showError("Este endereço não recebe email."); // invalid_syntax ou undeliverable_domain
+}
+
+// "deliverable" ou "unknown": aceite. "unknown" quer dizer que não deu para confirmar agora
+// (o DNS do domínio não respondeu a tempo, por exemplo), não que o endereço seja ruim.
+```
+
+`result` é `deliverable`, `undeliverable` ou `unknown`. `reason` vem preenchido em
+`undeliverable`: `invalid_syntax`, `likely_typo` ou `undeliverable_domain`. Trate um valor que você
+não conhece como `unknown`: a API pode acrescentar valores novos. A chamada aceita API key de escopo
+`send`, não leva `Idempotency-Key` e só lança `PingaError` para requisição malformada (`422`, email
+vazio) e as falhas comuns (`401`, `403`, `429`).
+
 ## Recursos
 
 | Recurso | Métodos |
 |---|---|
-| `pinga.emails` | `send` |
+| `pinga.emails` | `send`, `validate` |
 | `pinga.notifications` | `create`, `list`, `get`, `update`, `delete`, `trigger` |
 | `pinga.templates` | `create`, `list`, `get`, `getBySlug`, `update`, `delete`, `deletionPreflight`, `listVersions`, `publish`, `discardDraft`, `archive`, `unarchive`, `preview`, `diffVersion`, `restoreVersion`, `export`, `exportVersion`, `import` |
 | `pinga.deliveries` | `list`, `get`, `resend`, `listWebhookAttempts` |
