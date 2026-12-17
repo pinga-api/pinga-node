@@ -103,6 +103,6 @@ describe("gate de cobertura", () => {
     const realConfig = JSON.parse(readFileSync("sdk-coverage.json", "utf8")) as CoverageConfig;
     const report = checkCoverage(real, OPERATIONS, new Set(Object.keys(OPERATIONS)), realConfig);
     expect(report.failures).toEqual([]);
-    expect(report.covered).toBe(42);
+    expect(report.covered).toBe(43);
   });
 });

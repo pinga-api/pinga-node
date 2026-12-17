@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { OPERATIONS, type OperationId } from "../src/operations.js";
-import type { Pinga } from "../src/index.js";
-import { client, json, mockFetch } from "./helpers.js";
+import { PingaError, type Pinga } from "../src/index.js";
+import { client, json, mockFetch, problem } from "./helpers.js";
 
 const ID = "0192f4ef-9c11-7c80-8f43-3a8eabea5d50";
 
 /** Cada método público do SDK, a chamada que ele faz e o path concreto esperado. */
 const cases: Array<[OperationId, (p: Pinga) => PromiseLike<unknown>, string]> = [
   ["sendEmail", (p) => p.emails.send({ to: { address: "a@b.com" } }), "/v1/emails"],
+  ["validateEmail", (p) => p.emails.validate("a@b.com"), "/v1/emails/validate"],
 
   ["createNotificationType", (p) => p.notifications.create({ slug: "brinde", name: "Brinde" } as never), "/v1/notifications"],
   ["listNotificationTypes", (p) => p.notifications.list(), "/v1/notifications"],
@@ -108,5 +109,59 @@ describe("recursos", () => {
   it("devolve undefined no 204", async () => {
     const { fetch } = mockFetch(new Response(null, { status: 204 }));
     await expect(client(fetch).suppressions.delete("a@b.com")).resolves.toBeUndefined();
+  });
+});
+
+describe("emails.validate", () => {
+  it.each([
+    [{ email: "ana@exemplo.com.br", result: "deliverable", reason: null, suggestion: null }],
+    [{ email: "ana@exemplo", result: "undeliverable", reason: "invalid_syntax", suggestion: null }],
+    [{ email: "ana@gmial.com", result: "undeliverable", reason: "likely_typo", suggestion: "ana@gmail.com" }],
+    [{ email: "ana@sem-mx.test", result: "undeliverable", reason: "undeliverable_domain", suggestion: null }],
+    [{ email: "ana@lento.test", result: "unknown", reason: null, suggestion: null }],
+  ])("devolve o veredito como resposta normal: %o", async (body) => {
+    const { fetch, calls } = mockFetch(json(200, body));
+    await expect(client(fetch).emails.validate(body.email)).resolves.toEqual(body);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.url.pathname).toBe("/v1/emails/validate");
+    expect(calls[0]!.body).toEqual({ email: body.email });
+    expect(calls[0]!.headers.has("idempotency-key")).toBe(false);
+  });
+
+  it("aceita um result que o SDK ainda não conhece", async () => {
+    const { fetch } = mockFetch(json(200, { email: "a@b.com", result: "risky", reason: "catch_all", suggestion: null }));
+    const validation = await client(fetch).emails.validate("a@b.com");
+    expect(validation.result).toBe("risky");
+  });
+
+  it("repassa as opções de requisição", async () => {
+    const controller = new AbortController();
+    const { fetch, calls } = mockFetch(json(200, { email: "a@b.com", result: "deliverable", reason: null, suggestion: null }));
+    await client(fetch).emails.validate("a@b.com", { signal: controller.signal, headers: { "X-Trace": "abc" } });
+    expect(calls[0]!.headers.get("x-trace")).toBe("abc");
+  });
+
+  it("recusa Idempotency-Key, porque a operação não grava nada", async () => {
+    const { fetch, calls } = mockFetch();
+    await expect(client(fetch).emails.validate("a@b.com", { idempotencyKey: "x" })).rejects.toThrow(/não aceita Idempotency-Key/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("transforma o 422 de requisição malformada em PingaError", async () => {
+    const { fetch, calls } = mockFetch(
+      problem(422, "https://pinga.api.br/errors/validation", { errors: { email: ["O campo email é obrigatório."] } }),
+    );
+    const error = await client(fetch).emails.validate("").catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PingaError);
+    expect(error).toMatchObject({
+      status: 422,
+      type: "https://pinga.api.br/errors/validation",
+      traceId: "trace-123",
+      errors: { email: ["O campo email é obrigatório."] },
+    });
+    expect(calls).toHaveLength(1);
   });
 });
