@@ -854,6 +854,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/campaigns/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Duplica uma campanha como um rascunho novo, apontando para a versão ativa do template. */
+        post: operations["duplicateCampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/campaigns/{id}/preview": {
         parameters: {
             query?: never;
@@ -982,6 +999,23 @@ export interface paths {
         };
         /** Estima eligibility, deliveries, quota e capacidade por canal sem reservar quota. */
         get: operations["getCampaignPreflight"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/campaigns/reputation-tier": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Faixa de reputação da organização: teto mensal de marketing, uso, progresso até a próxima faixa e histórico. */
+        get: operations["getReputationTier"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1529,8 +1563,31 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Set a recipient's preference for a category (admin override). */
+        /**
+         * Set a recipient's preference for a category (admin override).
+         * @description The response `status` is `opted_in`, `opted_out` or `pending`. When the organization requires double opt-in in marketing, an `opted_in` request on the `email` channel of a marketing category is stored as `pending` until the recipient confirms it; a preference already `opted_in` or `pending` is left as it is.
+         */
         patch: operations["updateRecipientCategoryPreference"];
+        trace?: never;
+    };
+    "/v1/recipients/{id}/preferences/{categoryId}/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resend the double opt-in confirmation e-mail of a pending preference.
+         * @description Only for a preference in `pending`: answers `409` (`confirmation_not_pending`) otherwise. A pair gets the automatic e-mail plus at most two resends, at least 24 hours apart; past that the answer is `429` (`confirmation_resend_limit`), with `Retry-After` when waiting for the interval is enough. The e-mail is sent asynchronously and does not count toward the plan's quota.
+         */
+        post: operations["resendRecipientConsentConfirmation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/recipients/{id}/preferences/global/{channel}": {
@@ -2141,6 +2198,8 @@ export interface components {
             recent_campaigns: components["schemas"]["AdminOrganizationCampaign"][];
             overrides: components["schemas"]["AdminOrganizationOverrideSummary"][];
             webhook_attempts: components["schemas"]["AdminOrganizationWebhookAttempt"][];
+            require_marketing_double_opt_in: boolean;
+            reputation_tier: components["schemas"]["AdminOrganizationReputationTier"];
         };
         AdminOrganizationDomain: {
             /** Format: uuid */
@@ -2216,6 +2275,19 @@ export interface components {
             bounce_rate: number;
             /** Format: double */
             complaint_rate: number;
+        };
+        AdminOrganizationReputationTier: {
+            /** Format: int32 */
+            tier: number;
+            source?: null | string;
+            /** Format: date-time */
+            changed_at?: null | string;
+            rise_locked: boolean;
+            /** Format: int64 */
+            marketing_limit?: number | null;
+            /** Format: int64 */
+            marketing_used: number;
+            history: components["schemas"]["ReputationTierChangeResponse"][];
         };
         AdminOrganizationSummary: {
             /** Format: uuid */
@@ -2301,6 +2373,20 @@ export interface components {
             override_expires_at?: null | string;
             blocks_transactional: boolean;
             blocks_marketing: boolean;
+            /**
+             * Format: int32
+             * @default 3
+             */
+            reputation_tier: number;
+            /**
+             * Format: int64
+             * @default 0
+             */
+            marketing_used: number;
+            /** Format: int64 */
+            tier_marketing_limit?: number | null;
+            /** @default false */
+            blocks_marketing_by_tier: boolean;
         };
         AdminRedispatchCampaignRequest: {
             reason?: null | string;
@@ -2696,6 +2782,28 @@ export interface components {
             quota_reserved: boolean;
             requires_approval: boolean;
             blockers: components["schemas"]["CampaignPreflightBlocker"][];
+            /**
+             * Format: int32
+             * @default 3
+             */
+            reputation_tier: number;
+            /** Format: int64 */
+            reputation_tier_limit?: number | null;
+            /**
+             * Format: int64
+             * @default 0
+             */
+            reputation_tier_used: number;
+        };
+        CampaignFailureStatsResponse: {
+            code: string;
+            label: string;
+            /** Format: int32 */
+            count: number;
+            /** Format: int32 */
+            counted: number;
+            /** Format: int32 */
+            refunded: number;
         };
         CampaignRecipientChannelItem: {
             channel: string;
@@ -2713,6 +2821,7 @@ export interface components {
             read_at?: null | string;
             /** Format: date-time */
             failed_at?: null | string;
+            failure?: null | components["schemas"]["DeliveryFailureResponse"];
         };
         CampaignRecipientItem: {
             /** Format: uuid */
@@ -2858,6 +2967,9 @@ export interface components {
             failure_reasons?: {
                 [key: string]: number;
             };
+            failure_breakdown?: components["schemas"]["CampaignFailureStatsResponse"][];
+            /** Format: int32 */
+            quota_refunded?: number;
         };
         CampaignVariableBlockerDetail: {
             name: string;
@@ -3516,6 +3628,7 @@ export interface components {
             provider?: null | string;
             sender?: null | string;
             failure_reason?: null | string;
+            failure?: null | components["schemas"]["DeliveryFailureResponse"];
         };
         DeliveryEventResponse: {
             type: string;
@@ -3531,6 +3644,11 @@ export interface components {
         DeliveryFromResponse: {
             address: string;
             name?: null | string;
+        };
+        DeliveryFailureResponse: {
+            code: string;
+            label: string;
+            quota?: null | string;
         };
         DeliveryListItem: {
             /** Format: uuid */
@@ -3558,6 +3676,7 @@ export interface components {
             channel: string;
             provider?: null | string;
             sender?: null | string;
+            failure?: null | components["schemas"]["DeliveryFailureResponse"];
         };
         DeliveryNotificationTypeDetailResponse: {
             slug: string;
@@ -3652,6 +3771,8 @@ export interface components {
             suppressions_preserved: number;
             /** Format: int32 */
             consent_trail_preserved: number;
+            /** Format: int32 */
+            contact_points_removed: number;
         };
         ExpireOrganizationOverrideRequest: {
             reason?: null | string;
@@ -3781,6 +3902,17 @@ export interface components {
             completed_at?: null | string;
             /** Format: date-time */
             created_at: string;
+        };
+        ImportQuarantineResponse: {
+            /** Format: int32 */
+            contacts_in_quarantine: number;
+            /** Format: date-time */
+            last_batch_releases_at?: null | string;
+            exempt: boolean;
+            /** Format: int32 */
+            max_deliveries_per_hour: number;
+            /** Format: int32 */
+            window_hours: number;
         };
         ImportTemplateRequest: {
             version: string;
@@ -4034,6 +4166,7 @@ export interface components {
             requires_verified_sender_domain?: null | boolean;
             /** Format: int32 */
             max_deliveries_per_hour?: number | null;
+            import_quarantine_exempt?: null | boolean;
             /** Format: uuid */
             abuse_finding_id?: null | string;
             reason?: null | string;
@@ -4049,6 +4182,12 @@ export interface components {
             max_deliveries_per_hour?: number | null;
             /** Format: int32 */
             deliveries_in_throttle_window?: number | null;
+            import_quarantine_exempt: boolean;
+        };
+        OrganizationDoubleOptInResponse: {
+            /** Format: uuid */
+            organization_id: string;
+            require_marketing_double_opt_in: boolean;
         };
         OrganizationNoteItem: {
             /** Format: uuid */
@@ -4075,6 +4214,15 @@ export interface components {
             /** Format: date-time */
             expires_at?: null | string;
             reason?: null | string;
+        };
+        OrganizationReputationTierResponse: {
+            /** Format: uuid */
+            organization_id: string;
+            /** Format: int32 */
+            tier: number;
+            rise_locked: boolean;
+            /** Format: date-time */
+            changed_at?: null | string;
         };
         OrganizationTimelineEntry: {
             kind: string;
@@ -4383,6 +4531,18 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        RecipientPreferenceConfirmationResponse: {
+            /** Format: int32 */
+            sent_count: number;
+            /** Format: int32 */
+            sends_remaining: number;
+            can_resend_now: boolean;
+            /** Format: date-time */
+            last_sent_at?: null | string;
+            /** Format: date-time */
+            next_allowed_at?: null | string;
+            blocked_reason?: null | string;
+        };
         RecipientPreferenceResponse: {
             /** Format: uuid */
             category_id: string;
@@ -4402,6 +4562,7 @@ export interface components {
             opted_out_source?: null | string;
             /** Format: date-time */
             last_changed_at?: null | string;
+            confirmation?: null | components["schemas"]["RecipientPreferenceConfirmationResponse"];
         };
         RecipientPreferencesResponse: {
             data: components["schemas"]["RecipientPreferenceResponse"][];
@@ -4501,12 +4662,71 @@ export interface components {
             complaint_alert_threshold_percent: number;
             data_is_pii_minimized: boolean;
         };
+        ReputationTierChangeResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            from_tier: number;
+            /** Format: int32 */
+            to_tier: number;
+            source: string;
+            reason: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ReputationTierProgressResponse: {
+            /** Format: int32 */
+            next_tier: number;
+            /** Format: int64 */
+            next_tier_limit?: number | null;
+            /** Format: int64 */
+            accumulated_deliveries: number;
+            /** Format: int64 */
+            required_deliveries: number;
+            /** Format: date-time */
+            next_rise_not_before?: null | string;
+            /** Format: int32 */
+            window_campaigns: number;
+            /** Format: double */
+            bounce_rate_percent: number;
+            /** Format: double */
+            complaint_rate_percent: number;
+            /** Format: double */
+            bounce_rate_limit_percent: number;
+            /** Format: double */
+            complaint_rate_limit_percent: number;
+            hold_reason?: null | string;
+            /** Format: uuid */
+            blocking_campaign_id?: null | string;
+        };
+        ReputationTierResponse: {
+            /** Format: int32 */
+            tier: number;
+            /** Format: int64 */
+            marketing_limit?: number | null;
+            /** Format: int64 */
+            marketing_used: number;
+            /** Format: int64 */
+            plan_limit: number;
+            source?: null | string;
+            /** Format: date-time */
+            changed_at?: null | string;
+            rise_locked: boolean;
+            progress?: null | components["schemas"]["ReputationTierProgressResponse"];
+            history: components["schemas"]["ReputationTierChangeResponse"][];
+        };
         RequestRecipientVerificationRequest: {
             email: string;
         };
         RequestRecipientVerificationResponse: {
             email: string;
             verification_status: string;
+        };
+        ResendConsentConfirmationResponse: {
+            /** Format: int32 */
+            confirmation_sent_count: number;
+            /** Format: date-time */
+            next_allowed_at?: null | string;
         };
         ResendDeliveryRecipientOverride: {
             email: string;
@@ -4784,6 +5004,19 @@ export interface components {
         SetDeveloperModeRequest: {
             developer_mode: boolean;
         };
+        SetOrganizationDoubleOptInRequest: {
+            enabled?: null | boolean;
+            reason?: null | string;
+        };
+        SetOrganizationReputationTierRequest: {
+            /** Format: int32 */
+            tier?: number | null;
+            reason?: null | string;
+        };
+        SetReputationTierRiseLockRequest: {
+            locked?: null | boolean;
+            reason?: null | string;
+        };
         SetSendPauseRequest: {
             paused: boolean;
             reason?: null | string;
@@ -4971,6 +5204,14 @@ export interface components {
         TestWebhookResponse: {
             message: string;
         };
+        TrackingDomainRequest: {
+            domain?: null | string;
+        };
+        TrackingDomainResponse: {
+            domain: string;
+            cname: string;
+            status: string;
+        };
         TransferOwnershipRequest: {
             to_clerk_user_id: string;
             /** @default false */
@@ -5102,6 +5343,7 @@ export interface components {
             stack?: null | string;
             channels_intent?: null | string[];
             channel_interest?: null | string[];
+            require_marketing_double_opt_in?: null | boolean;
         };
         UpdateProfileRequest: {
             first_name?: null | string;
@@ -8607,6 +8849,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Too Many Requests */
             429: {
                 headers: {
@@ -9665,6 +9916,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -10218,6 +10478,76 @@ export interface operations {
             };
         };
     };
+    duplicateCampaign: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Chave única da operação. Repetir a mesma chave com o mesmo corpo devolve a resposta original por 24h; com corpo diferente devolve 422. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     previewCampaign: {
         parameters: {
             query?: {
@@ -10707,6 +11037,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CampaignPreflightResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getReputationTier: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReputationTierResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -13616,6 +14002,77 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    resendRecipientConsentConfirmation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Chave única da operação. Repetir a mesma chave com o mesmo corpo devolve a resposta original por 24h; com corpo diferente devolve 422. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+                categoryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResendConsentConfirmationResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
